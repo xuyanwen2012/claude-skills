@@ -18,9 +18,15 @@ Files in this skill:
   repeat it.
 - `scripts/hmz_status.py`: summarises a run's log. Use it at every check-in.
 
-Written against hmz 0.3.0 (checked 2026-11-22). This alpha changes often, so trust
-`hmz exec --help` over these files. 0.3.0 broke several things 0.2.2 did; `reference.md` has
-the list under "What changed in 0.3.0".
+This skill is the workflow: when to use hmz, the user's defaults, pre-flight, writing the task,
+watching and judging a run. For the command catalogue (every subcommand, `--json`, exit codes)
+load the official **`hmz` skill**, which `hmz skills add` writes into each harness's skills folder
+from the installed release, so it always matches `--help` (`hmz skills list` shows whether it is
+current; re-run `hmz skills add` after an upgrade).
+
+Written against hmz 0.4.0 (checked 2026-12-15). This alpha changes often, so trust
+`hmz COMMAND --help` over these files. 0.4.0 moved every file and broke user flows;
+`reference.md` has the list under "What changed in 0.4.0".
 
 ## The user's defaults (edit for your setup)
 
@@ -51,39 +57,41 @@ if the client dies any other way than a signal the epic keeps running in the dae
 
 ### 1. Pre-flight
 
-- **The flow is installed.** hmz ships no flows since 0.3.0: `rlar` and the other loops come
-  from the official flowverse, and `hmz exec` refuses a flow that is not installed (exit 2,
-  "not installed -- install it from /flow"). It never installs one itself. Check with a
-  refused command line, which costs nothing: `hmz exec -f rlar -p budget.duration=1m x` must
-  complain about the missing roles, not about the flow. To install without the TUI, from the
-  start directory:
-  `~/.local/share/uv/tools/hmz/bin/python -c "from hmz.runtime.flowing import verses; from hmz.runtime.flowing.index import install; verses.fetch('official'); print(install(*verses.split('rlar'), ''))"`.
-  Do not run a flow by the path `~/.hmz/flowverses/official/flows/...`: that checkout can be
-  older than the installed tool.
+- **The flow is installed.** hmz ships no flows: `rlar` and the other loops come from the
+  official flowverse, and `hmz exec` refuses a flow that is not installed (exit 2,
+  "not installed -- install it from /flow"). It never installs one itself. `hmz flows list`
+  shows what is installed; `hmz flowverses install rlar` installs the newest release
+  (`hmz flowverses show official` lists them). Then check with a refused command line, which
+  costs nothing: `hmz exec -f rlar -p budget.duration=1m x` must complain about the missing
+  roles, not about the flow. `hmz flows show rlar` prints its roles, permissions and params.
+  `hmz migrate` does not carry installed flows over: after a migration, install them again.
 - **Newer release.** The user prefers to stay on the newest hmz. Before every launch, and
   when reporting a finished run, compare the installed release with the newest one:
   `hmz --version` against
   `curl -s https://pypi.org/pypi/hmz/json | python3 -c "import json,sys;print(json.load(sys.stdin)['info']['version'])"`
-  (or `gh release list -R humanfia/humanize -L 3`). Also check the installed flows for newer
-  releases, from the start directory:
-  `~/.local/share/uv/tools/hmz/bin/python -c "from hmz.runtime.flowing import verses; from hmz.runtime.flowing.index import updates; verses.fetch('official'); print(updates())"`.
-  If either is behind, tell the user which release is out and what its notes say breaks
-  (`gh release view -R humanfia/humanize`), and offer to upgrade. Upgrade only when no run is
-  going (next item), with `uv tool install hmz@latest`; afterwards re-check that the flows are
-  installed, that `@user` flows still import, and bring this skill's files up to the new
-  release in the same sitting. Do not upgrade silently, and do not start a long run on an old
-  release without having said so.
-- **Do not upgrade hmz while a run is going.** `hmz update` or `uv tool install hmz@latest`
-  replaces the files under the running process and the run dies with an import error
-  (seen 2026-11-22). Check `pgrep -af hmz` first; upgrade between runs, then re-check that
-  the flows you use are installed and that user flows still import.
-- **Saved defaults.** Look up the start directory in `~/.hmz/settings.yaml` under
-  `workspaces:`. If it has an entry, prefer its flow, agents, envs and budget.
-- **Models.** Check every model and effort you pass exists in `~/.hmz/models/<cli>.json`.
-  hmz doesn't validate specs up front: a bad one fails only on the first turn that uses it,
-  so a wrong reviewer model in `rlar` surfaces after the actor's whole first turn. That file
-  is a cache and can lack a model released after it was written. For a model it doesn't
-  list, ask the CLI itself with a one-word prompt before launching, for example
+  (or `gh release list -R humanfia/humanize -L 3`). `hmz flowverses list` shows installed
+  flows with newer versions. If either is behind, tell the user which release is out and what
+  its notes say breaks (`gh release view -R humanfia/humanize`), and offer to upgrade. Upgrade
+  only when no run is going (next item), with `hmz update`; afterwards re-check that the flows
+  are installed, that `@user` flows still load (`hmz flows list` lists them), re-run
+  `hmz skills add`, and bring this skill's files up to the new release in the same sitting.
+  A release that moves files asks for `hmz migrate`: it is interactive, so the user runs it in
+  a terminal. Do not upgrade silently, and do not start a long run on an old release without
+  having said so.
+- **Do not upgrade hmz while a run is going.** `hmz update`, `uv tool install hmz@latest` and
+  **topgrade's uv step** (`uv tool upgrade --all`) replace the files under the running process.
+  The run keeps going until it next loads code: on 2026-11-22 it died with an import error; on
+  2026-12-15 two `rlar` runs started on 0.3.0 died when their first reviewer started, because
+  the 0.3 daemon called the 0.4 `coganchor` (`unrecognized subcommand 'cred'`). Check
+  `pgrep -af 'hmz exec'` first; upgrade between runs.
+- **Saved defaults.** `hmz flows show FLOW -w START` shows what the workspace last started the
+  flow with, and `~/.config/hmz/settings.toml` holds it under `[workspaces."START"]`. If it has
+  an entry, prefer its flow, agents, envs and budget.
+- **Models.** Check every model and effort you pass exists: `hmz accounts models CLI` asks the
+  harness, `hmz flows backends` lists every installed harness's models and efforts. hmz
+  doesn't validate specs up front: a bad one fails only on the first turn that uses it, so a
+  wrong reviewer model in `rlar` surfaces after the actor's whole first turn. For a model
+  neither lists, ask the CLI itself with a one-word prompt before launching, for example
   `codex exec -m gpt-6.3-astra -c model_reasoning_effort=low --skip-git-repo-check "Reply with: ok" </dev/null`
   (close stdin: from a non-interactive shell `codex exec` otherwise waits on it).
 - **Repo state.** Check `git status`. hmz agents run with approvals bypassed. If the repo has
@@ -109,8 +117,11 @@ if the client dies any other way than a signal the epic keeps running in the dae
 
   Never leave it to the agent to work around: it will produce the work somewhere private and
   the reviewer will reject it as undelivered, round after round.
-- **Remote hosts.** `ssh` is not fenced on the far side. If the task uses remote machines,
-  say in the task which directory on each it may write.
+- **Remote hosts.** `ssh` from inside a turn is not fenced on the far side. If the task uses
+  remote machines, say in the task which directory on each it may write. A flow with an
+  environment role can instead run that role on the host: `-e box=ssh@[user@host]/abs/dir`
+  (the sarc `gpu_campaign` workspaces do this); `rlar` has no such role, its only
+  environment is the start directory.
 
 ### 2. Write the task file
 
@@ -137,7 +148,9 @@ python3 ~/.claude/skills/humanize/scripts/hmz_status.py "$LOG" --cwd "$START"
 ```
 
 It prints each finished turn, every review verdict, what the agents are doing now, and the
-cost. Read the **latest review**, not just whether events are flowing:
+cost of the run's own epic (matched by session, so two runs in one start directory are told
+apart). `hmz epic status -w "$START"` says from the daemon whether the epic is running or
+waits on a question. Read the **latest review**, not just whether events are flowing:
 
 - If the reviewer's open items are shrinking, leave it running.
 - If the script prints `LIKELY STUCK`, or two reviews in a row reject for a reason the actor
@@ -155,8 +168,9 @@ Check `pgrep -af 'hmz exec'` and stop only yours.
 
 ### 6. Reading the result
 
-- Exit status 0 means the flow returned **or the budget ran out**. The epic's `ended.how`
-  (printed by the status script with `--cwd`) is `done` only when the reviewer said done.
+- Exit status 0 means the flow returned **or the budget ran out**. The epic's `how`
+  (printed by the status script with `--cwd`, or `hmz runs list` / `hmz runs show NAME`) is
+  `done` only when the reviewer said done; `hmz runs trace NAME` prints every session's turns.
 - Then check for yourself: read the diff, and run the project's checks from a clean build.
   The reviewer's "done" is evidence, not proof. Say which results you reran and which are
   the agent's own.
@@ -208,5 +222,6 @@ Write it to a file and pass `"$(cat "$TASK")"`. A task starting with `-` goes af
 `rlar` unless the user asks for another or the work has no need for a second reader. `hmz chat`
 (a command of its own since 0.3.0, no longer a flow) for a one-shot question, `goal` for
 self-checking work, `ralph_loop` / `stateful_ralph` / `continue_loop` for single-agent grinds;
-each has to be installed first. The table with roles is in `reference.md`. For a
-user flow (`ls ~/.hmz/flows/`), read its docstring for roles and params first.
+each has to be installed first. The table with roles is in `reference.md`. For a user flow
+(`hmz flows list`; files under `~/.local/share/hmz/flows/`), read `hmz flows show @user/NAME`
+for roles and params first.

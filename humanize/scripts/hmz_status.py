@@ -6,13 +6,16 @@
 RUN.ndjson is the stdout of `hmz exec --json`. `--cwd DIR` (the directory hmz was started in)
 also prints the epic's own summary (cost, how it ended). `--full` prints review notes whole.
 
-Written against hmz 0.2.2, checked with 0.3.0 (same event and epic record shapes; while a run
-is going its cost reads $0.00, because `usage` is written when a turn ends). Agents carry generated names, not role names, so a review is
-recognised by its result being a JSON object with a `done` key (rlar and flows shaped like it).
+Written against hmz 0.2.2; event and epic record shapes unchanged through 0.4.0 (checked against
+`hmz/cli/output.py` of 0.4.0). While a run is going its cost reads $0.00, because `usage` is written
+when a turn ends. Agents carry generated names, not role names, so a review is recognised by its
+result being a JSON object with a `done` key (rlar and flows shaped like it). Epics live under
+`$XDG_DATA_HOME/hmz/epics` since 0.4.0 (`~/.hmz/epics` before `hmz migrate`); both are searched.
 """
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import time
@@ -147,13 +150,24 @@ def main():
 
     if args.cwd:
         slug = str(pathlib.Path(args.cwd).resolve()).replace("/", "-")
-        runs = sorted((pathlib.Path.home() / ".hmz" / "epics" / slug).glob("*/epic.jsonl"))
+        data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share")
+        roots = (data / "hmz" / "epics", pathlib.Path.home() / ".hmz" / "epics")
+        runs = sorted(
+            (p for root in roots for p in (root / slug).glob("*/epic.jsonl")),
+            key=lambda p: p.parent.name,
+        )
         if not runs:
             print(f"\nno epic found for {args.cwd}")
             return
+        # Two runs can share a start directory: take the epic that opened this log's sessions.
+        sessions = {e.get("session") for e in events} - {None, ""}
+        mine = [r for r in runs if any(s in r.read_text(errors="replace") for s in sessions)]
+        runs = mine or runs
         cost = seconds = 0.0
         ended = None
         for line in runs[-1].read_text().splitlines():
+            if not line.strip():  # `hmz migrate` leaves a blank line before its `migrated` record
+                continue
             record = json.loads(line)
             if record.get("event") == "usage":
                 cost += record.get("cost") or 0
