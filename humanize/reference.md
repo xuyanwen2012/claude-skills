@@ -87,7 +87,6 @@ parallel runs one after another.
 | Flow | Roles | Use when |
 |---|---|---|
 | `rlar` | `actor`, `reviewer` | Default. Work that needs a separate check. The actor works in one session, a fresh reviewer (carrying the flow's `review-notes` skill) checks the repo against the actor's claims each round, and it ends when the reviewer says done. Installed: `rlar-v0.2.0` (2026-12-15); `v0.1.0` also listed. |
-| `@user/rlar_wide` | `actor`, `reviewer` | A local copy (not in this repo) of `rlar-v0.2.0` whose actor may also write anywhere in the home directory (`allow("~")`). For tasks that must write outside the start directory (see the write fence in SKILL.md). |
 | `goal` | `worker` | One `/goal <task>` session that runs until the model says it's met. Self-checking work with clear criteria. |
 | `continue_loop` | `agent` | Sends the task once, then keeps sending "continue". Long grinds in one context. |
 | `ralph_loop` | `agent` | Fresh session every round with the same task. Progress lives in the repo, not the context. |
@@ -104,15 +103,10 @@ shows what is installed and what is newer, `hmz flows list` what `-f` can name. 
 Installed flows live in `~/.local/share/hmz/flowverses/official/installed/<name>/` (`hmz.toml`,
 `__init__.py`, `skills/`).
 
-User flows live in `~/.local/share/hmz/flows/<name>/`, project flows in `.hmz/flows/`; each needs
-an `hmz.toml` naming its entry function. To check that a flow loads and what roles it needs, give it
-no `-a`: `hmz exec -f NAME -p budget.duration=1m x` (exit 2, costs nothing), or `hmz flows show NAME`.
-
-`rlar_wide` was re-derived from `rlar-v0.2.0` on 2026-12-15 (the 0.1.0-based copy is kept in
-`~/.local/share/hmz/flows-backup-2026-12-15/`): copy the installed `rlar` directory, add an `Actor`
-class with `_permission = Permission(granular=(allow("~"),))`, use it for `actor`, rename the flow
-function and write an `hmz.toml` with `id = "rlar_wide"` and `[entries.rlar_wide]`. Repeat after
-each `rlar` update. `hmz flows show @user/rlar_wide` must show the actor as "writes ~".
+To check that a flow loads and what roles it needs, give it no `-a`:
+`hmz exec -f NAME -p budget.duration=1m x` (exit 2, costs nothing), or `hmz flows show NAME`.
+The user uses only official flows: the old hand-written ones (`rlar_wide`, `gpu_campaign`) are
+retired (2026-12-15).
 
 ## Permissions (the write fence)
 
@@ -143,9 +137,8 @@ subclass). The person running the flow cannot change it: there is no `-a` or set
   A job the agent left running detached then fails on its next `mktemp` (seen 2026-11-22).
 - `ssh` to another machine is not fenced there: with the network on, the agent can change
   anything its login can on a remote host. Only the task text bounds that.
-- To change a grant, copy the flow and set `_permission` on the role
-  (`~/.local/share/hmz/flows/rlar_wide/__init__.py` is the worked example: `Permission(granular=(allow("~"),))`).
-  After an update of the official flow, re-copy if its loop changed.
+- Changing a grant means copying the flow and setting `_permission` on the role; the user does
+  not keep such copies any more, so narrow the task or do the step outside the run instead.
 - `agent.derive(permission=...)` inside a flow only narrows; it never widens.
 
 ## The `--json` stream

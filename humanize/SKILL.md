@@ -25,7 +25,7 @@ from the installed release, so it always matches `--help` (`hmz skills list` sho
 current; re-run `hmz skills add` after an upgrade).
 
 Written against hmz 0.4.0 (checked 2026-12-15). This alpha changes often, so trust
-`hmz COMMAND --help` over these files. 0.4.0 moved every file and broke user flows;
+`hmz COMMAND --help` over these files. 0.4.0 moved every file;
 `reference.md` has the list under "What changed in 0.4.0".
 
 ## The user's defaults (edit for your setup)
@@ -73,7 +73,7 @@ if the client dies any other way than a signal the epic keeps running in the dae
   flows with newer versions. If either is behind, tell the user which release is out and what
   its notes say breaks (`gh release view -R humanfia/humanize`), and offer to upgrade. Upgrade
   only when no run is going (next item), with `hmz update`; afterwards re-check that the flows
-  are installed, that `@user` flows still load (`hmz flows list` lists them), re-run
+  are installed (`hmz flows list`), re-run
   `hmz skills add`, and bring this skill's files up to the new release in the same sitting.
   A release that moves files asks for `hmz migrate`: it is interactive, so the user runs it in
   a terminal. Do not upgrade silently, and do not start a long run on an old release without
@@ -110,18 +110,18 @@ if the client dies any other way than a signal the epic keeps running in the dae
   1. **Start from a common parent** that contains everything, and name the directory to work
      in at the top of the task. For a repo whose worktrees share one parent, start from that
      parent (it covers every worktree, the shared `.git` and any artifact directory).
-  2. **Use `-f @user/rlar_wide`**, a local copy of `rlar` (not shipped here; see `reference.md`)
-     whose actor may write anywhere in the home directory.
-     Use it when no sensible parent exists (paths under `~/.cache`, another disk). The task's
-     "Out of scope" is then the only thing bounding the actor, so make it explicit.
+  2. **Redirect the writes into the start directory** in the task: `CARGO_HOME=$PWD/.cargo-home`,
+     a `TMPDIR` and build directory inside the workdir, and so on (gitignored).
+  3. If neither works, the step does not suit a fenced flow: do it yourself, before or after
+     the run. Use only the official flows; the user's old hand-written flows (`rlar_wide`,
+     `gpu_campaign`) are retired (2026-12-15), so do not revive or port them.
 
   Never leave it to the agent to work around: it will produce the work somewhere private and
   the reviewer will reject it as undelivered, round after round.
 - **Remote hosts.** `ssh` from inside a turn is not fenced on the far side. If the task uses
   remote machines, say in the task which directory on each it may write. A flow with an
-  environment role can instead run that role on the host: `-e box=ssh@[user@host]/abs/dir`
-  (the sarc `gpu_campaign` workspaces do this); `rlar` has no such role, its only
-  environment is the start directory.
+  environment role can instead run that role on the host: `-e ROLE=ssh@[user@host]/abs/dir`;
+  `rlar` has no such role, its only environment is the start directory.
 
 ### 2. Write the task file
 
@@ -222,6 +222,5 @@ Write it to a file and pass `"$(cat "$TASK")"`. A task starting with `-` goes af
 `rlar` unless the user asks for another or the work has no need for a second reader. `hmz chat`
 (a command of its own since 0.3.0, no longer a flow) for a one-shot question, `goal` for
 self-checking work, `ralph_loop` / `stateful_ralph` / `continue_loop` for single-agent grinds;
-each has to be installed first. The table with roles is in `reference.md`. For a user flow
-(`hmz flows list`; files under `~/.local/share/hmz/flows/`), read `hmz flows show @user/NAME`
-for roles and params first.
+each has to be installed first. The table with roles is in `reference.md`; `hmz flows show NAME`
+prints a flow's roles and params.
