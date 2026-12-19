@@ -4,13 +4,12 @@
     python3 hmz_status.py RUN.ndjson [--cwd DIR] [--full]
 
 RUN.ndjson is the stdout of `hmz exec --json`. `--cwd DIR` (the directory hmz was started in)
-also prints the epic's own summary (cost, how it ended). `--full` prints review notes whole.
+also finds the run's epic, by the session ids in the log, and prints how it stands, what it has
+spent and the commands that reach it. Two runs can share a directory, so where no epic or more
+than one matches it says so and names none. `--full` prints review notes whole.
 
-Written against hmz 0.2.2; event and epic record shapes unchanged through 0.4.0 (checked against
-`hmz/cli/output.py` of 0.4.0). While a run is going its cost reads $0.00, because `usage` is written
-when a turn ends. Agents carry generated names, not role names, so a review is recognised by its
-result being a JSON object with a `done` key (rlar and flows shaped like it). Epics live under
-`$XDG_DATA_HOME/hmz/epics` since 0.4.0 (`~/.hmz/epics` before `hmz migrate`); both are searched.
+Checked against hmz 0.4.5. Agents carry generated names, not role names, so a review is recognised
+by its result being a JSON object with a `done` key (rlar and flows shaped like it).
 """
 
 import argparse
@@ -18,6 +17,8 @@ import json
 import os
 import pathlib
 import re
+import shlex
+import subprocess
 import time
 
 STUCK = re.compile(
@@ -50,6 +51,95 @@ def review_of(text):
     return said if isinstance(said, dict) and "done" in said else None
 
 
+def records(path):
+    """The records of a journal; a line still being written, or blank, is skipped."""
+    for line in path.read_text(errors="replace").split("\n"):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            yield record
+
+
+def asked(*command):
+    """What an `hmz ... --json` command answers, or None where it cannot."""
+    try:
+        done = subprocess.run(
+            ["hmz", *command, "--json"], capture_output=True, text=True, timeout=30, check=False
+        )
+        said = json.loads(done.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return said if done.returncode == 0 and isinstance(said, dict) else None
+
+
+def epics_of(cwd, sessions):
+    """The epics started in `cwd` that opened one of `sessions`."""
+    # Every character but ASCII letters and digits becomes a dash, as hmz names the folder.
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(pathlib.Path(cwd).resolve()))
+    data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share")
+    roots = (data / "hmz" / "epics", pathlib.Path.home() / ".hmz" / "epics")
+    found = {}
+    for journal in (p for root in roots for p in (root / slug).glob("*/epic.jsonl")):
+        opened = {r.get("session") for r in records(journal) if r.get("event") == "opened"}
+        if opened & sessions:
+            found[journal.parent.name] = journal  # a migrated epic is under both roots
+    return found
+
+
+def spend_of(usage):
+    cost = (usage or {}).get("cost")
+    return "cost unknown" if cost is None else f"cost ${float(cost):.2f}"
+
+
+def print_epic(cwd, sessions):
+    found = epics_of(cwd, sessions)
+    if len(found) != 1:
+        why = "no epic" if not found else f"{len(found)} epics ({', '.join(sorted(found))})"
+        print(f"\nepic: {why} in {cwd} matches this log's sessions; do not steer or stop by guess")
+        return
+    ((name, journal),) = found.items()
+    shown = asked("runs", "show", name)
+    if shown and not (
+        pathlib.Path(shown["workspace"]).resolve() == pathlib.Path(cwd).resolve()
+        and sessions & {s.get("ident") for s in shown.get("sessions", [])}
+    ):
+        print(f"\nepic {name}: the daemon knows another run by this name; do not steer or stop")
+        return
+    if shown is None:  # no daemon to ask: the journal alone cannot tell running from killed
+        usage = how = None
+        for record in records(journal):
+            if record.get("event") == "usage":
+                usage = record
+            elif record.get("event") == "ended":
+                how = record.get("how")
+        state = f"ended: {how}" if how else "no end recorded (running, or killed)"
+        print(f"\nepic {name}: {state}; {spend_of(usage)}")
+        return
+
+    how, slot = shown.get("how"), shown.get("slot")
+    usage = shown.get("spent")
+    status = None
+    if shown.get("held") and (slot or "").startswith("exec:"):
+        status = asked("epic", "status", "-w", shown["workspace"], "--slot", slot)
+        if status and status.get("epic") == name:
+            usage = status.get("usage") or usage
+        else:
+            status = None
+    print(f"\nepic {name}: {how}; {spend_of(usage)}")
+    if how == "stopped":
+        print("  by hand, or its budget ran out: then stderr says `hmz exec: stopped -- ...`")
+    if status is None:
+        return
+    where = f"-w {shlex.quote(shown['workspace'])} --slot {slot}"
+    actors = [a["name"] for a in shown.get("agents", []) if a.get("role") == "actor"]
+    print(f"  status: hmz epic status {where}")
+    if len(actors) == 1:
+        print(f"  tell the actor: hmz epic say --to {actors[0]} {where} 'TEXT'")
+    print(f"  stop: hmz epic stop {where}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Summarise an hmz exec --json log.")
     parser.add_argument("log")
@@ -58,7 +148,7 @@ def main():
     args = parser.parse_args()
 
     events, junk = [], 0
-    for line in pathlib.Path(args.log).read_text(errors="replace").splitlines():
+    for line in pathlib.Path(args.log).read_text(errors="replace").split("\n"):
         try:
             event = json.loads(line)
         except ValueError:
@@ -91,6 +181,8 @@ def main():
         kind = event["kind"]
         if kind == "begins":
             opened[event["agent"]] = event["at"]
+        elif kind == "ends":  # also after a turn that was cut off, which gives no result
+            opened.pop(event["agent"], None)
         elif kind in ("result", "failed"):
             began = opened.pop(event["agent"], event["at"])
             turns.append(
@@ -141,7 +233,7 @@ def main():
             print(f"\n{label}: {len(found)}; last: {one_line(found[-1]['text'], 300)}")
 
     working = [a for a in opened]
-    said = [e for e in events if e["kind"] in ("text", "tool")]
+    said = [e for e in events if e["kind"] in ("text", "tool") and e["agent"] in opened]
     if working and said:
         latest = said[-1]
         print(f"\nnow: {', '.join(working)} working; latest ({latest['kind']}): {one_line(latest['text'], 240)}")
@@ -149,33 +241,7 @@ def main():
         print("\nnow: no turn in progress (between turns, or the run has ended)")
 
     if args.cwd:
-        slug = str(pathlib.Path(args.cwd).resolve()).replace("/", "-")
-        data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share")
-        roots = (data / "hmz" / "epics", pathlib.Path.home() / ".hmz" / "epics")
-        runs = sorted(
-            (p for root in roots for p in (root / slug).glob("*/epic.jsonl")),
-            key=lambda p: p.parent.name,
-        )
-        if not runs:
-            print(f"\nno epic found for {args.cwd}")
-            return
-        # Two runs can share a start directory: take the epic that opened this log's sessions.
-        sessions = {e.get("session") for e in events} - {None, ""}
-        mine = [r for r in runs if any(s in r.read_text(errors="replace") for s in sessions)]
-        runs = mine or runs
-        cost = seconds = 0.0
-        ended = None
-        for line in runs[-1].read_text().splitlines():
-            if not line.strip():  # `hmz migrate` leaves a blank line before its `migrated` record
-                continue
-            record = json.loads(line)
-            if record.get("event") == "usage":
-                cost += record.get("cost") or 0
-                seconds += record.get("seconds") or 0
-            elif record.get("event") == "ended":
-                ended = record.get("how")
-        state = f"ended: {ended}" if ended else "still running"
-        print(f"\nepic {runs[-1].parent.name}: {state}; cost ${cost:.2f}, agent time {span(seconds)}")
+        print_epic(args.cwd, {e.get("session") for e in events} - {None, ""})
 
 
 if __name__ == "__main__":

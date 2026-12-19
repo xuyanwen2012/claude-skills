@@ -1,110 +1,67 @@
 # hmz reference
 
-Checked against hmz 0.4.0 on 2026-12-15 (release notes, `--help` and the installed package). This
-alpha changes often: trust `hmz COMMAND --help` over this file, and the docs site
-(https://docs.humanfia.ai/humanize/) tracks `main`, which can be ahead of the release you have. The
-official `hmz` skill (`hmz skills add`) is the generated command catalogue; this file keeps what it
-does not say.
+Checked against hmz 0.4.5 on 2026-12-19 (`--help`, the installed package and small live runs). It
+changes often: trust `hmz COMMAND --help` over this file. The docs site
+(https://docs.humanfia.ai/humanize/) tracks `main`, which can be ahead of the release you have.
 
-## What changed in 0.4.0 (from 0.3.0)
+The official `hmz` skill is the catalogue of commands. This file keeps what neither it nor `--help`
+says, and covers `hmz exec`, which the catalogue leaves out.
 
-- **Security release**: GHSA-9qq3-jp98-jgr2 (rendezvous ticket in argv, remote harness hijack),
-  GHSA-5ppw-q2f2-48gw (remote-workspace mirror escapes), GHSA-8wc5-r7q6-vmj4 (crafted `.hmzepic` or
-  backup repo writes or deletes outside the epic), GHSA-g33x-vhph-3m66 (credential redirect skipped
-  in a nested PID namespace). The first two only matter when the harness and the work are on
-  different machines; the third when importing epics or backups others can write.
-- **Files moved to XDG**, by `hmz migrate` (interactive; copies, verifies, then offers cleanup):
-  settings `~/.config/hmz/settings.toml` (was `~/.hmz/settings.yaml`), epics, chats, user flows,
-  flowverses and identity under `~/.local/share/hmz/`, history under `~/.local/state/hmz/`.
-  `~/.hmz/models`, `prices.json` and `daemons` are left behind as unrecognised. Installed
-  flowverse flows are **not** carried over: install them again.
-- **Flows are directories with an `hmz.toml`** that declares their entry points
-  (`[entries.NAME] function = "__init__:NAME"`). A 0.3 user flow without one is not found
-  (`no flow is called '@user/NAME'`). Flowverses are described by `hmz.toml` too, versions from
-  git tags; `hmz flowverses add|fetch|install|uninstall` replace the Python calls into
-  `hmz.runtime.flowing` (`verses.split` is gone).
-- **No environment variables of hmz's own**: settings for the user, arguments for children.
-- **The flow decides where a harness runs** (`harness_runtime`); runtime `harness:` placement
-  settings are gone. Env backends are now **env drivers** (`hmz env-drivers`, `hmz runtimes`), with
-  built-in local, ssh, docker, swarm, slurm and apple-container packages.
-- **The local LiteLLM gateway is removed.**
-- **New commands**: `hmz skills`, `hmz epic start|attach|status|answer|stop`, `hmz runs
-  list|show|trace|usage|export|import`, `hmz btw`, `hmz env` (files, git, terminals of an
-  environment), `hmz notices`, `hmz ai`. `hmz update` upgrades with whatever installed it.
-- Claude turns now start with auto-memory off, and a turn cut at the output-token maximum ends
-  instead of failing. `exec` and the `--json` event shape are unchanged.
-- Needs Python 3.13 or later (the uv tool runs on 3.14).
+## `hmz exec`
 
-## Command shape
+`hmz exec -f FLOW -a ROLE=SPEC [-e ROLE=SPEC] -p KEY=VALUE [--resume] [--json] task`
 
-`hmz exec -f FLOW -a ROLE=SPEC[,...] [-e ROLE=SPEC[,...]] -p KEY=VALUE[,...] [opts] task`
+- `-f`: a bare `NAME` is looked up in the user's flows (`~/.local/share/hmz/flows/`), then the
+  `official` flowverse, then the others, so a user flow shadows an official one. A workspace's own
+  flow (`.hmz/flows/`) needs `@local/NAME` or a path. Explicit: `@user/NAME`, `@official/NAME`,
+  `@VERSE/NAME`, a path starting with `./`, `/` or `~`, `git+URL[@REV][#SUBDIR]`. `NAME:OTHER` is
+  another flow of the same module. Loading a flow runs its Python, checking it included.
+- `-a`: `ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]`, or `ROLE=NOUS` (no `/`) for a virtual nous
+  (`hmz nous list`), which `exec --help` does not mention.
+- `-p`: every run needs a budget: at least one of `budget.duration` (`1d`, `2h30m`, `PT1H`),
+  `budget.cost` (USD) and `budget.output_tokens`. `budget.graceful=true` lets the last turn finish.
+- `-e`: for flows with environment roles; `rlar` has none. The flow decides where a harness runs.
+- `--json`: events to stdout and nothing else there. The flow's own lines (such as the review `rlar`
+  ends on), notices and errors go to stderr, so keep the two in separate files.
+- `--backup NAME`: a backup target from settings. Without it the epic goes to the default targets;
+  `--backup none` turns backups off, so pass it where the directory's saved set-up has none.
+- `--profile-flow`, `--profile-environment`: only when diagnosing a slow run.
+- Nobody answers questions in an `exec` run: an agent or flow that asks is told so and carries on.
+- A failed turn ends the run in every official loop flow.
 
-- `-f`: a flow name. A bare `NAME` is looked up in the workspace's flows (`.hmz/flows/`),
-  then the user's (`~/.local/share/hmz/flows/`), then the `official` flowverse, then other flowverses, so
-  a project or user flow shadows an official one. Explicit forms: `@local/NAME`,
-  `@user/NAME`, `@VERSE/[OWNER/]FLOW`, `OWNER/FLOW` (official). Also a path starting with
-  `./`, `/` or `~`, `git+URL[@REV][#SUBDIR]`, or `NAME:OTHER` for another flow in the same
-  module. Flowverse flows must be installed first (see Flows).
-- `-a`: `ROLE=CLI[@PROVIDER]/MODEL[:EFFORT]`, one per agent role the flow defines. Repeat the
-  flag or comma-separate.
-- `-e`: `ROLE=DRIVER[@PROVIDER][/WORKDIR]` for flows with environment roles. `PROVIDER` is a
-  runtime saved in settings or, for ssh only, a host in brackets:
-  `box=ssh@[user@host:22]/abs/path`. Without a provider it is this machine.
-- `-p`: flow params, parsed as the param's type or as JSON. Every run needs a budget, at
-  least one of: `budget.duration` (`1d`, `2h30m`, `PT1H`), `budget.cost` (USD),
-  `budget.output_tokens`. `budget.graceful=true` lets the last turn finish (or
-  `budget.graceful.<limit>` for one limit).
-- `--json`: NDJSON events to stdout and nothing else there. The flow's own lines (such as the
-  review `rlar` ends on) and errors go to stderr, so keep the two in separate files.
-- `--resume`: picks up the newest run of this flow here, if the flow can be resumed
-  (`ralph_loop` and `continue_loop` can't). Resuming `rlar` hands a fresh actor only the last
-  review, not the old actor session.
-- `--backup NAME`: back the epic up to a backup target saved in settings (`none` turns it off).
-- `--profile-flow` / `--profile-environment`: add sampling to the run's trace. Use them only
-  when diagnosing a slow run.
-- `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]`, or `-a ROLE=NOUS` (no `/`) for a nous from settings.
-- A failed turn ends the run in every official loop flow, so don't count on a loop retrying it.
+`hmz epic start` takes the same roles and params, returns at once, and lets questions wait for
+`hmz epic answer`. Use it when the user wants to take part; add `--slot exec:` to run beside another
+epic of the directory.
 
 ## Exit status
 
 | Status | Means |
 |---|---|
-| `0` | The flow returned, **or its budget stopped it**. Not proof of success: read `ended.how`. |
-| `1` | The flow or a turn failed, or the daemon cannot be reached; the traceback or reason is on stderr. |
-| `2` | Refused before any agent started (no budget, unfilled role, unknown or uninstalled flow, a user flow that fails to import). Costs nothing, so it is a free way to check a command line. |
+| `0` | The flow returned, **or its budget stopped it**. Not proof of success: read the epic's `how`. |
+| `1` | The flow or a turn failed, the daemon cannot be reached, or `hmz epic stop` stopped it (`CancelledError`); the reason is on stderr. |
+| `2` | Refused before any agent started (no budget, unfilled role, unknown or uninstalled flow, a user flow that fails to import). Costs nothing. `hmz flows check` makes the same checks without any risk of starting. |
 | `130` | Stopped by one SIGINT / ctrl+c, after letting go of what it started. A second one ends it at once. |
 | `143`, `129` | Stopped by SIGTERM, SIGHUP (per upstream docs; not observed here). |
 
 If the client process ends any other way, the epic continues in the daemon.
 
-Two runs may share a start directory. Started in the same second, the second one failed with
-`the daemon cannot be reached: the run could not be held: [Errno 11]` (exit 1, no events,
-seen 2026-11-23 on 0.3.0); started again after the first had its `begins` event, it ran. Start
-parallel runs one after another.
-
 ## Flows
 
 | Flow | Roles | Use when |
 |---|---|---|
-| `rlar` | `actor`, `reviewer` | Default. Work that needs a separate check. The actor works in one session, a fresh reviewer (carrying the flow's `review-notes` skill) checks the repo against the actor's claims each round, and it ends when the reviewer says done. Installed: `rlar-v0.2.0` (2026-12-15); `v0.1.0` also listed. |
+| `rlar` | `actor`, `reviewer` | Default. Work that needs a separate check. The actor works in one session, a fresh reviewer (carrying the flow's `review-notes` skill) checks the repo against the actor's claims each round, and it ends when the reviewer says done. Newest: `rlar-v0.2.0` (2026-12-19). |
 | `goal` | `worker` | One `/goal <task>` session that runs until the model says it's met. Self-checking work with clear criteria. |
 | `continue_loop` | `agent` | Sends the task once, then keeps sending "continue". Long grinds in one context. |
 | `ralph_loop` | `agent` | Fresh session every round with the same task. Progress lives in the repo, not the context. |
 | `stateful_ralph` | `agent` | One session, task re-sent every round. |
 | `flame_chase` | `first_chaser`, `second_chaser` | Two agents take turns in fresh sessions. |
 
-The official flowverse also lists `flame_chasoid` and `humanize1` (v0.3.0). Roles of the flows other
-than `rlar` were not re-checked on 0.4.0: `hmz flows show NAME` prints them once installed.
+The official flowverse also lists `flame_chasoid` and `humanize1`. Only `rlar` was checked on 0.4.5;
+`hmz flows show NAME` prints the roles of the others once installed. Installing or switching a flow is
+refused while an epic is running. Installed flows live in
+`~/.local/share/hmz/flowverses/official/installed/<name>/` (`hmz.toml`, `__init__.py`, `skills/`); read
+`README.md` there for what ends the flow and what `--resume` hands over.
 
-Installing: `hmz flowverses show official` lists every flow and version, `hmz flowverses install
-NAME` installs the newest `v<semver>` (`--version TAG`, a tag as `hmz flowverses show` prints it, for another), `hmz flowverses list`
-shows what is installed and what is newer, `hmz flows list` what `-f` can name. In the TUI:
-`/flow`, **Install more…**. Installing or switching a flow is refused while an epic is running.
-Installed flows live in `~/.local/share/hmz/flowverses/official/installed/<name>/` (`hmz.toml`,
-`__init__.py`, `skills/`).
-
-To check that a flow loads and what roles it needs, give it no `-a`:
-`hmz exec -f NAME -p budget.duration=1m x` (exit 2, costs nothing), or `hmz flows show NAME`.
 The user uses only official flows: the old hand-written ones (`rlar_wide`, `gpu_campaign`) are
 retired (2026-12-15).
 
@@ -129,11 +86,11 @@ subclass). The person running the flow cannot change it: there is no `-a` or set
   machine, use the network. Both roles of `rlar` are like this.
 - A role that may write its workdir may also write `/tmp`, `/var/tmp` and `$TMPDIR`. The
   CLI's own state, sign-in and temporary files are always writable.
-- Enforced by `coganchor` (Landlock, or bubblewrap) on the agent and every program it starts.
+- Enforced by `coganchor` (Landlock or bubblewrap, Seatbelt on a Mac) on the agent and every program it starts.
   A denied write is a plain `Permission denied` with nothing wrong in `ls -l`; agents
   routinely blame SELinux or seccomp for it. If the machine cannot hold the permission the
   session is refused (`HarnessSandboxed`); hmz never runs a session wider than its permission.
-- The agent's own scratch (`/tmp/hmz-home-*`, its `$TMPDIR`) is removed when the run ends.
+- The agent's own scratch (its `$TMPDIR`) is removed when the agent is done.
   A job the agent left running detached then fails on its next `mktemp` (seen 2026-11-22).
 - `ssh` to another machine is not fenced there: with the network on, the agent can change
   anything its login can on a remote host. Only the task text bounds that.
@@ -160,21 +117,27 @@ name such as `NeoSkopos996`, not the role), `cli`, `model`, `session`, `kind`, `
 
 ## Epics
 
-Every run is an epic under `~/.local/share/hmz/epics/<start-dir-with-slashes-as-dashes>/<stamp>-<hex6>/`
-(`~/.hmz/epics/` before 0.4.0). `epic.jsonl` holds `began` (flow, task), `opened` (each agent
-session), `usage` (cost, output_tokens, seconds) and `ended` with `how`: `done` when the flow's own
-stop condition was met, else `failed`, `stopped`, `crashed` or `gone` (`hmz runs list --status`
-also has `running` and `unfinished`). A migrated epic ends with a `migrated` record after a blank
-line. `resume.jsonl` and `sessions/` sit beside it. Read them through the daemon with
-`hmz runs list|show|trace NAME` (`--json` for programs).
+Every run is an epic under `~/.local/share/hmz/epics/<start-dir>/<stamp>-<hex6>/`, where every
+character of the directory but ASCII letters and digits is a dash. `epic.jsonl` holds `began` (flow,
+task, budget), `opened` (each agent session, by the id the event stream calls `session`), `usage`
+(written once, as the run ends) and `ended` with `how`. Read it with `hmz runs list|show|trace`;
+`hmz runs show NAME --json` has `agents` (name and role), `sessions[].ident`, `held`, `slot` and
+`spent`. While it runs, live spend is `.usage` of `hmz epic status -w DIR --slot SLOT --json`.
 
-## Settings notes
+| `how` | Means |
+|---|---|
+| `done` | The flow's own stop condition was met. |
+| `stopped` | Stopped by hand, **or the budget ran out**. The live host says `budget`, the record does not; `exec` says it on stderr. |
+| `failed` | A turn or the flow failed. |
+| `running` | Still going. |
+| `unfinished` | No end was written: the process holding it was killed. |
 
-- Settings are `~/.config/hmz/settings.toml`; per-workspace defaults sit under
-  `[workspaces."<abs path>"]` with `flow`, and `flows.<flow>.agents`, `.envs`, `.budget`
-  tables. Read and write them with `hmz settings get|set` and `hmz flows setup`.
-- Where a harness runs is the flow's decision since 0.4.0 (`harness_runtime`); the runtime
-  `harness:` setting is gone. Runtimes are per env driver: `hmz runtimes list|show|add|check`.
-- Side questions go to Ai-chan (`/ai` in the terminal, a drawer on the page); `/btw` is for
-  a session only. The `btw` setting is gone.
-- `hmz web` run pages are under `#/epics/`.
+## Files and settings
+
+- Settings `~/.config/hmz/settings.toml`; epics, chats, flows, flowverses and identity
+  `~/.local/share/hmz/`; history `~/.local/state/hmz/`. `~/.hmz/` is from before 0.4.0, and
+  `hmz migrate` copies it over.
+- A directory's saved set-up is `[workspaces."<abs path>"]` in the settings file: `flow`, and
+  `flows.<flow>.agents`, `.envs` and `.budget`. Write it with `hmz flows setup`.
+- Since 0.4.0 a flow is a directory with an `hmz.toml` that declares its entry points; one without it
+  is not found. Runtime settings no longer place harnesses. After a migration check `hmz flows list`.
