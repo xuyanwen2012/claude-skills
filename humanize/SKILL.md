@@ -39,7 +39,7 @@ these files.
 | Setting | Default |
 |---|---|
 | Flow | `rlar`: Claude implements, Codex reviews |
-| Actor | `claude/claude-opus-5-5:high` |
+| Actor | `claude/claude-opus-5-6:high` |
 | Reviewer | `codex/gpt-6.3-astra:low` (raise to `:high` for hard reviews) |
 | Budget | `budget.duration=1d`, with no cost or token cap |
 
@@ -48,7 +48,7 @@ Don't ask about the budget.
 
 ```sh
 cd "$START" && exec hmz exec -f @official/rlar \
-  -a actor=claude/claude-opus-5-5:high \
+  -a actor=claude/claude-opus-5-6:high \
   -a reviewer=codex/gpt-6.3-astra:low \
   -p budget.duration=1d \
   --json "$(cat "$TASK")" > "$LOG" 2> "$ERR"
@@ -78,6 +78,10 @@ epic keeps running.
   and what its notes say breaks (https://github.com/humanfia/humanize/releases), and offer to
   upgrade. Do not upgrade silently, and do not start a long run on an old release without having
   said so. See "Upgrading".
+- **Newer models.** Before every launch, run `hmz accounts models claude` and
+  `hmz accounts models codex`. If either lists a newer model of the same family than the defaults
+  above (a later Opus, for example), tell the user, and offer to update the defaults in this file.
+  Do not switch models silently.
 - **Do not upgrade hmz while a run is going.** `hmz update`, `uv tool install hmz@latest` and
   **topgrade's uv step** (`uv tool upgrade --all`) replace the files under the running process,
   and the run dies when it next loads code (seen 2026-11-22 and 2026-12-15).
